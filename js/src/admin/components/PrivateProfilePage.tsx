@@ -46,6 +46,7 @@ export default class PrivateProfilePage extends ExtensionPage {
     this.changeTab(PAGE_TABS[next], true);
   }
 
+  // @TODO: An ExtensionPage that overrides content() keeps the old stacked layout: override pageTabItems() and pageTabContent() to use tabs. https://docs.flarum.org/extend/update-2_x/#admin-settings-sections-and-tabs
   content() {
     const tabs = app.forum.attribute<ProfileTab[]>("profilePrivacyTabs") || [];
     const selected = app.forum.attribute<string[]>("profileHiddenTabs") || [];
