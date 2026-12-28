@@ -24,7 +24,7 @@ foreach (['', '/public/assets', '/storage/cache', '/storage/formatter', '/storag
 $version = $phase === 'legacy' ? '1.1.0' : '2.x-dev';
 $composer = [
     'name' => 'private-profile/upgrade-fixture',
-    'require' => ['flarum/core' => $phase === 'legacy' ? '1.8.13' : '2.0.2', 'huseyinfiliz/private-profile' => $version],
+    'require' => ['flarum/core' => $phase === 'legacy' ? '1.8.13' : '^2.1', 'huseyinfiliz/private-profile' => $version],
     'repositories' => [[
         'type' => 'path', 'url' => realpath($extension),
         'options' => ['symlink' => true, 'versions' => ['huseyinfiliz/private-profile' => $version]],

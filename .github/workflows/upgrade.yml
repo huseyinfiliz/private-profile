@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   upgrade:
-    name: Flarum 1.8.13 to 2.0.2 (${{ matrix.label }})
+    name: Flarum 1.8.13 to 2.1 (${{ matrix.label }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -70,7 +70,7 @@ jobs:
           php flarum install --file=install.json --no-interaction
       - name: Create and verify legacy profile data
         run: php tests/upgrade/verify.php legacy
-      - name: Switch Composer to Flarum 2.0.2 and current extension
+      - name: Switch Composer to Flarum 2.1 and current extension
         run: php tests/upgrade/prepare.php current
       - name: Upgrade the same installation and database
         working-directory: ${{ env.PRIVATE_PROFILE_UPGRADE_ROOT }}

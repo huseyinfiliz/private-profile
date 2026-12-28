@@ -82,7 +82,7 @@ if ($phase === 'legacy') {
         $state['content'][$role] = ['discussion' => $discussion->id, 'post' => $post->id];
     }
 } else {
-    upgradeCheck(Application::VERSION === '2.0.2', 'Upgrade must target Flarum 2.0.2');
+    upgradeCheck(version_compare(Application::VERSION, '2.1.0', '>='), 'Upgrade must target Flarum 2.1+');
     $state = json_decode(file_get_contents($root.'/legacy-state.json'), true, 512, JSON_THROW_ON_ERROR);
     foreach ($state['users'] as $entry) {
         $user = User::findOrFail($entry['id']);
