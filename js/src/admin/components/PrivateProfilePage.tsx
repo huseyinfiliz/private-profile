@@ -432,7 +432,7 @@ export default class PrivateProfilePage extends ExtensionPage {
     return (
       <div className="PrivateProfile-tabSettings">
         <div className="PrivateProfile-sectionHeader">
-          <h3>
+          <h3 key="private-profile-tabs-heading">
             {app.translator.trans(
               "huseyinfiliz-private-profile.admin.settings.hidden_tabs_label",
             )}
