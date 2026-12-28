@@ -3,7 +3,7 @@ import addPrivateProfileSettings from "./addPrivateSettings";
 import addPrivateProfileHandler from "./addPrivateProfileHandler";
 import discoverProfileTabs from "./discoverProfileTabs";
 
-app.initializers.add("private-profile", () => {
+app.initializers.add("huseyinfiliz-private-profile", () => {
   addPrivateProfileSettings();
   addPrivateProfileHandler();
   discoverProfileTabs();

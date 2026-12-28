@@ -49,6 +49,16 @@
     "flarum-extension": {
       "title": "Private Profile",
       "category": "feature",
+      "optional-dependencies": [
+        "flarum/likes",
+        "flarum/mentions",
+        "fof/badges",
+        "fof/gamification",
+        "fof/upload",
+        "fof/byobu",
+        "huseyinfiliz/rewind",
+        "huseyinfiliz/traderfeedback"
+      ],
       "icon": {
         "name": "fas fa-user-secret",
         "backgroundColor": "#3498db",

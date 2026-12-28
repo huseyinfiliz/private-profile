@@ -2,6 +2,7 @@
 
 namespace huseyinfiliz\PrivateProfile\Middleware;
 
+use Flarum\Extension\ExtensionManager;
 use Flarum\Http\RequestUtil;
 use Flarum\Http\SlugManager;
 use Flarum\User\Exception\PermissionDeniedException;
@@ -31,7 +32,8 @@ class CheckUserPrivateStatus implements MiddlewareInterface
     public function __construct(
         protected SlugManager $slugManager,
         protected VisibilityResolver $visibility,
-        protected FeedbackPrivacyFilter $feedbackPrivacy
+        protected FeedbackPrivacyFilter $feedbackPrivacy,
+        protected ExtensionManager $extensions
     ) {
     }
 
@@ -75,8 +77,27 @@ class CheckUserPrivateStatus implements MiddlewareInterface
             return $response;
         }
 
-        $body = json_decode((string) $response->getBody(), true);
+        $watchedTypes = $this->watchedResourceTypes();
+        if ($watchedTypes === []) {
+            return $response;
+        }
+
+        $stream = $response->getBody();
+        $rawBody = (string) $stream;
+        if (! $this->containsWatchedType($rawBody, $watchedTypes)) {
+            if ($stream->isSeekable()) {
+                $stream->rewind();
+            }
+
+            return $response;
+        }
+
+        $body = json_decode($rawBody, true);
         if (! is_array($body) || ! isset($body['data'])) {
+            if ($stream->isSeekable()) {
+                $stream->rewind();
+            }
+
             return $response;
         }
 
@@ -128,6 +149,40 @@ class CheckUserPrivateStatus implements MiddlewareInterface
         }
 
         return $response;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function watchedResourceTypes(): array
+    {
+        $types = [];
+        if ($this->extensions->isEnabled('fof-badges') && $this->visibility->hidesTab('badges')) {
+            $types[] = '"user-badges"';
+        }
+        if ($this->extensions->isEnabled('huseyinfiliz-rewind') && $this->visibility->hidesTab('rewind')) {
+            $types[] = '"rw-snaps"';
+        }
+        if ($this->extensions->isEnabled('huseyinfiliz-traderfeedback') && $this->visibility->hidesTab('feedbacks')) {
+            $types[] = '"trader-feedbacks"';
+            $types[] = '"trader-stats"';
+        }
+
+        return $types;
+    }
+
+    /**
+     * @param list<string> $watchedTypes
+     */
+    private function containsWatchedType(string $rawBody, array $watchedTypes): bool
+    {
+        foreach ($watchedTypes as $needle) {
+            if (str_contains($rawBody, $needle)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function findOwner(string $identifier, string $driver, User $actor): ?User
