@@ -5,7 +5,7 @@ import ExtensionPage, {
 import Form from "flarum/common/components/Form";
 import FormGroup from "flarum/common/components/FormGroup";
 import Icon from "flarum/common/components/Icon";
-import type { TabItem } from "flarum/common/components/Tabs";
+import Tabs, { type TabItem } from "flarum/common/components/Tabs";
 import extractText from "flarum/common/utils/extractText";
 import type ItemList from "flarum/common/utils/ItemList";
 import type Stream from "flarum/common/utils/Stream";
@@ -208,6 +208,44 @@ export default class PrivateProfilePage extends ExtensionPage {
     );
 
     return items;
+  }
+
+  pageTabs(
+    vnode: Mithril.VnodeDOM<ExtensionPageAttrs, this>,
+    tabs: TabItem[],
+  ): Mithril.Children {
+    if (tabs.length <= 1) {
+      return super.pageTabs(vnode, tabs);
+    }
+
+    const active = tabs.find((tab) => tab.id === this.activePageTab)
+      ? this.activePageTab!
+      : tabs[0].id;
+    this.shownTab = active;
+
+    return (
+      <div className="ExtensionPage-tabs">
+        <div className="container">
+          <div className="PrivateProfile-tabsWrap">
+            <Tabs
+              tabs={tabs}
+              active={active}
+              idPrefix={`${this.extension.id}-settings`}
+              onchange={this.changePageTab.bind(this)}
+            >
+              {this.pageTabContent(active, vnode)}
+            </Tabs>
+            <div className="PrivateProfile-actions">
+              <TabDiscovery
+                ondiscover={(discovered: ProfileTab[]) =>
+                  app.forum.pushAttributes({ profilePrivacyTabs: discovered })
+                }
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   pageTabContent(
@@ -431,19 +469,11 @@ export default class PrivateProfilePage extends ExtensionPage {
     );
     return (
       <div className="PrivateProfile-tabSettings">
-        <div className="PrivateProfile-sectionHeader">
-          <h3 key="private-profile-tabs-heading">
-            {app.translator.trans(
-              "huseyinfiliz-private-profile.admin.settings.hidden_tabs_label",
-            )}
-          </h3>
-          <TabDiscovery
-            key="private-profile-tab-discovery"
-            ondiscover={(discovered: ProfileTab[]) =>
-              app.forum.pushAttributes({ profilePrivacyTabs: discovered })
-            }
-          />
-        </div>
+        <h3>
+          {app.translator.trans(
+            "huseyinfiliz-private-profile.admin.settings.hidden_tabs_label",
+          )}
+        </h3>
         <p className="helpText PrivateProfile-introduction">
           {app.translator.trans(
             "huseyinfiliz-private-profile.admin.settings.hidden_tabs_help",
