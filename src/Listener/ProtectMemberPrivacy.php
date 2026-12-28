@@ -14,12 +14,23 @@ class ProtectMemberPrivacy
 
     public function __invoke(Saving $event): void
     {
-        if ($this->visibility->mode() !== 'admin') {
+        if ($this->visibility->mode() === 'admin') {
+            $protectedKeys = [
+                'privateProfileEnabled' => null,
+                'PrivateProfile' => false,
+                'profileVisibility' => 'default',
+                'privateProfileFullLockdown' => false,
+            ];
+        } elseif ($this->visibility->lockdownMode() !== 'member') {
+            $protectedKeys = [
+                'privateProfileFullLockdown' => false,
+            ];
+        } else {
             return;
         }
 
         $original = json_decode($event->user->getRawOriginal('preferences') ?? 'null', true) ?: [];
-        foreach (['privateProfileEnabled' => null, 'PrivateProfile' => false, 'profileVisibility' => 'default'] as $key => $default) {
+        foreach ($protectedKeys as $key => $default) {
             $before = $original[$key] ?? $default;
             $after = $event->user->getPreference($key, $default);
             if ($key !== 'profileVisibility') {

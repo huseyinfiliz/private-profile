@@ -15,7 +15,7 @@ class FeedbackPrivacyFilter
 
     public function filter(array $body, User $actor): array
     {
-        if (! $this->visibility->hidesTab('feedbacks') || ! class_exists(Feedback::class)) {
+        if ((! $this->visibility->hidesTab('feedbacks') && ! $this->visibility->canAnyUserHaveFullLockdown()) || ! class_exists(Feedback::class)) {
             return $body;
         }
 
@@ -42,7 +42,7 @@ class FeedbackPrivacyFilter
         $denied = $ids;
         foreach ($feedbacks as $feedback) {
             $owner = $owners->get($feedback->to_user_id);
-            if ($owner && $this->visibility->canView($owner, $actor)) {
+            if ($owner && (! $this->visibility->hidesTabFor($owner, 'feedbacks') || $this->visibility->canView($owner, $actor))) {
                 unset($denied[$feedback->id]);
             }
         }

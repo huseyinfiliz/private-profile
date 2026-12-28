@@ -8,6 +8,7 @@ use Flarum\Http\SlugManager;
 use Flarum\User\Exception\PermissionDeniedException;
 use Flarum\User\User;
 use huseyinfiliz\PrivateProfile\Api\FeedbackPrivacyFilter;
+use huseyinfiliz\PrivateProfile\Api\UserPrivacyRedactor;
 use huseyinfiliz\PrivateProfile\VisibilityResolver;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Arr;
@@ -33,6 +34,7 @@ class CheckUserPrivateStatus implements MiddlewareInterface
         protected SlugManager $slugManager,
         protected VisibilityResolver $visibility,
         protected FeedbackPrivacyFilter $feedbackPrivacy,
+        protected UserPrivacyRedactor $userRedactor,
         protected ExtensionManager $extensions
     ) {
     }
@@ -48,24 +50,25 @@ class CheckUserPrivateStatus implements MiddlewareInterface
             return $handler->handle($request);
         }
 
+        $mayLockdown = $this->visibility->canAnyUserHaveFullLockdown();
         $route = $request->getAttribute('routeName');
         foreach (self::FILTERS[$route] ?? [] as $key => [$driver, $tab]) {
-            if (! $this->visibility->hidesTab($tab)) {
+            if (! $mayLockdown && ! $this->visibility->hidesTab($tab)) {
                 continue;
             }
             $value = Arr::get($request->getQueryParams(), 'filter.'.$key);
             foreach (is_array($value) ? $value : (is_scalar($value) ? explode(',', (string) $value) : []) as $identifier) {
                 $owner = is_string($identifier) || is_int($identifier) ? $this->findOwner(trim((string) $identifier, '"'), $driver, $actor) : null;
-                if ($owner && ! $this->visibility->canView($owner, $actor)) {
+                if ($owner && $this->visibility->hidesTabFor($owner, $tab) && ! $this->visibility->canView($owner, $actor)) {
                     return new JsonResponse(['data' => []], 200, ['Cache-Control' => 'private, no-store']);
                 }
             }
         }
 
         // Rewind's standalone HTML profile is outside the /u/:username route tree.
-        if ($route === 'huseyinfiliz-rewind.blade.user' && $this->visibility->hidesTab('rewind')) {
+        if ($route === 'huseyinfiliz-rewind.blade.user' && ($mayLockdown || $this->visibility->hidesTab('rewind'))) {
             $owner = $this->findOwner((string) $request->getAttribute('routeParameters')['id'], 'id', $actor);
-            if ($owner && ! $this->visibility->canView($owner, $actor)) {
+            if ($owner && $this->visibility->hidesTabFor($owner, 'rewind') && ! $this->visibility->canView($owner, $actor)) {
                 throw new PermissionDeniedException;
             }
 
@@ -101,6 +104,12 @@ class CheckUserPrivateStatus implements MiddlewareInterface
             return $response;
         }
 
+        $redacted = $this->userRedactor->redact($body, $actor);
+        if ($redacted !== $body) {
+            $body = $redacted;
+            $response = $this->response($response, $body);
+        }
+
         $filtered = $this->feedbackPrivacy->filter($body, $actor);
         if ($filtered !== $body) {
             $body = $filtered;
@@ -110,6 +119,7 @@ class CheckUserPrivateStatus implements MiddlewareInterface
         // Also filter unscoped lists and direct resource URLs in supported integrations.
         $collection = array_is_list($body['data']);
         $resources = $collection ? $body['data'] : [$body['data']];
+        $ownerTabs = [];
         $ownerIds = [];
         foreach ($resources as $index => $resource) {
             $tab = match ($resource['type'] ?? '') {
@@ -118,9 +128,10 @@ class CheckUserPrivateStatus implements MiddlewareInterface
                 'trader-feedbacks', 'trader-stats' => 'feedbacks',
                 default => null,
             };
-            if (! $tab || ! $this->visibility->hidesTab($tab)) {
+            if (! $tab || (! $mayLockdown && ! $this->visibility->hidesTab($tab))) {
                 continue;
             }
+            $ownerTabs[$index] = $tab;
             $ownerIds[$index] = match ($resource['type'] ?? '') {
                 'user-badges', 'rw-snaps', 'trader-stats' => Arr::get($resource, 'relationships.user.data.id') ?? Arr::get($resource, 'attributes.userId'),
                 'trader-feedbacks' => Arr::get($resource, 'attributes.toUserId'),
@@ -133,7 +144,7 @@ class CheckUserPrivateStatus implements MiddlewareInterface
         $owners = User::whereIn('id', array_filter($ownerIds))->get()->keyBy('id');
         $changed = false;
         foreach ($ownerIds as $index => $id) {
-            if ($id && isset($owners[$id]) && ! $this->visibility->canView($owners[$id], $actor)) {
+            if ($id && isset($owners[$id]) && $this->visibility->hidesTabFor($owners[$id], $ownerTabs[$index]) && ! $this->visibility->canView($owners[$id], $actor)) {
                 if (! $collection) {
                     throw new PermissionDeniedException;
                 }
@@ -156,14 +167,18 @@ class CheckUserPrivateStatus implements MiddlewareInterface
      */
     private function watchedResourceTypes(): array
     {
+        $mayLockdown = $this->visibility->canAnyUserHaveFullLockdown();
         $types = [];
-        if ($this->extensions->isEnabled('fof-badges') && $this->visibility->hidesTab('badges')) {
+        if ($this->visibility->shouldRedactUsers()) {
+            $types[] = '"users"';
+        }
+        if ($this->extensions->isEnabled('fof-badges') && ($mayLockdown || $this->visibility->hidesTab('badges'))) {
             $types[] = '"user-badges"';
         }
-        if ($this->extensions->isEnabled('huseyinfiliz-rewind') && $this->visibility->hidesTab('rewind')) {
+        if ($this->extensions->isEnabled('huseyinfiliz-rewind') && ($mayLockdown || $this->visibility->hidesTab('rewind'))) {
             $types[] = '"rw-snaps"';
         }
-        if ($this->extensions->isEnabled('huseyinfiliz-traderfeedback') && $this->visibility->hidesTab('feedbacks')) {
+        if ($this->extensions->isEnabled('huseyinfiliz-traderfeedback') && ($mayLockdown || $this->visibility->hidesTab('feedbacks'))) {
             $types[] = '"trader-feedbacks"';
             $types[] = '"trader-stats"';
         }

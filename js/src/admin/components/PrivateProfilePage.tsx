@@ -3,10 +3,12 @@ import ExtensionPage, {
   type ExtensionPageAttrs,
 } from "flarum/admin/components/ExtensionPage";
 import Form from "flarum/common/components/Form";
+import FormGroup from "flarum/common/components/FormGroup";
 import Icon from "flarum/common/components/Icon";
 import type { TabItem } from "flarum/common/components/Tabs";
 import extractText from "flarum/common/utils/extractText";
 import type ItemList from "flarum/common/utils/ItemList";
+import type Stream from "flarum/common/utils/Stream";
 import type Mithril from "mithril";
 import TabDiscovery from "./TabDiscovery";
 import type { ProfileTab } from "../../forum/profileTabs";
@@ -14,6 +16,8 @@ import type { ProfileTab } from "../../forum/profileTabs";
 const VISIBILITY_SETTING = "huseyinfiliz-private-profile.default_visibility";
 const MODE_SETTING = "huseyinfiliz-private-profile.visibility_mode";
 const AUDIENCE_SETTING = "huseyinfiliz-private-profile.private_visibility";
+const HIDE_USER_CARD_SETTING = "huseyinfiliz-private-profile.hide_user_card";
+const LOCKDOWN_SETTING = "huseyinfiliz-private-profile.lockdown_mode";
 
 export default class PrivateProfilePage extends ExtensionPage {
   private defaultValues: Record<string, string> = {};
@@ -41,6 +45,13 @@ export default class PrivateProfilePage extends ExtensionPage {
       app.forum.attribute<string>("profileVisibilityMode") || "member";
     const audienceFallback =
       app.forum.attribute<string>("profilePrivacyAudience") || "private";
+    const hideUserCardFallback = app.forum.attribute<boolean>(
+      "hidePrivateUserCard",
+    )
+      ? "1"
+      : "0";
+    const lockdownFallback =
+      app.forum.attribute<string>("profileLockdownMode") || "tabs";
 
     this.defaultValues[VISIBILITY_SETTING] = visibilityFallback;
     this.setting(
@@ -66,6 +77,24 @@ export default class PrivateProfilePage extends ExtensionPage {
       audienceFallback,
       app.translator.trans(
         "huseyinfiliz-private-profile.admin.settings.private_audience_label",
+      ),
+    );
+
+    this.defaultValues[HIDE_USER_CARD_SETTING] = hideUserCardFallback;
+    this.setting(
+      HIDE_USER_CARD_SETTING,
+      hideUserCardFallback,
+      app.translator.trans(
+        "huseyinfiliz-private-profile.admin.settings.hide_user_card_label",
+      ),
+    );
+
+    this.defaultValues[LOCKDOWN_SETTING] = lockdownFallback;
+    this.setting(
+      LOCKDOWN_SETTING,
+      lockdownFallback,
+      app.translator.trans(
+        "huseyinfiliz-private-profile.admin.settings.lockdown_mode_label",
       ),
     );
   }
@@ -107,6 +136,8 @@ export default class PrivateProfilePage extends ExtensionPage {
     tabMap.set(VISIBILITY_SETTING, "settings");
     tabMap.set(MODE_SETTING, "settings");
     tabMap.set(AUDIENCE_SETTING, "settings");
+    tabMap.set(HIDE_USER_CARD_SETTING, "settings");
+    tabMap.set(LOCKDOWN_SETTING, "settings");
 
     for (const key of dirtyKeys) {
       const targetTab = tabMap.get(key);
@@ -194,16 +225,6 @@ export default class PrivateProfilePage extends ExtensionPage {
     return (
       <div className="PrivateProfilePage">
         <Form className="PrivateProfile-form">
-          {tab !== "settings" && (
-            <div className="PrivateProfile-toolbar">
-              <TabDiscovery
-                key="private-profile-tab-discovery"
-                ondiscover={(discovered: ProfileTab[]) =>
-                  app.forum.pushAttributes({ profilePrivacyTabs: discovered })
-                }
-              />
-            </div>
-          )}
           <div className="PrivateProfile-settingsContent">
             {tab === "settings"
               ? this.visibilitySettings()
@@ -334,7 +355,69 @@ export default class PrivateProfilePage extends ExtensionPage {
                 app.forum.attribute<string>("profileVisibilityDefault") ||
                 "everyone",
             })}
+        {this.lockdownSettings(memberMode)}
+        {this.buildSettingComponent({
+          setting: HIDE_USER_CARD_SETTING,
+          containerClassName: "PrivateProfile-hideUserCardSetting",
+          type: "bool",
+          label: app.translator.trans(
+            "huseyinfiliz-private-profile.admin.settings.hide_user_card_label",
+          ),
+          help: app.translator.trans(
+            "huseyinfiliz-private-profile.admin.settings.hide_user_card_help",
+          ),
+        })}
       </div>
+    );
+  }
+
+  private lockdownSettings(memberMode: boolean) {
+    const lockdownStream = this.setting(LOCKDOWN_SETTING, "tabs");
+    const storedLockdown = lockdownStream();
+    const effectiveLockdown =
+      !memberMode && storedLockdown === "member" ? "tabs" : storedLockdown;
+    const lockdownOptions: Record<string, Mithril.Children> = {
+      tabs: app.translator.trans(
+        "huseyinfiliz-private-profile.admin.settings.lockdown_tabs",
+      ),
+      full: app.translator.trans(
+        "huseyinfiliz-private-profile.admin.settings.lockdown_full",
+      ),
+    };
+    if (memberMode) {
+      lockdownOptions.member = app.translator.trans(
+        "huseyinfiliz-private-profile.admin.settings.lockdown_member",
+      );
+    }
+
+    const adaptedStream = ((...args: [string?]) => {
+      if (args.length) return lockdownStream(args[0] as string);
+      return effectiveLockdown;
+    }) as Stream<string>;
+
+    return (
+      <>
+        <FormGroup
+          containerClassName="PrivateProfile-lockdownSetting"
+          type="select"
+          label={app.translator.trans(
+            "huseyinfiliz-private-profile.admin.settings.lockdown_mode_label",
+          )}
+          help={app.translator.trans(
+            `huseyinfiliz-private-profile.admin.settings.lockdown_help_${effectiveLockdown}`,
+          )}
+          options={lockdownOptions}
+          default="tabs"
+          stream={adaptedStream}
+        />
+        {!memberMode && storedLockdown === "member" && (
+          <p className="helpText PrivateProfile-lockdownNote">
+            {app.translator.trans(
+              "huseyinfiliz-private-profile.admin.settings.lockdown_admin_fallback_note",
+            )}
+          </p>
+        )}
+      </>
     );
   }
 
@@ -348,11 +431,19 @@ export default class PrivateProfilePage extends ExtensionPage {
     );
     return (
       <div className="PrivateProfile-tabSettings">
-        <h3>
-          {app.translator.trans(
-            "huseyinfiliz-private-profile.admin.settings.hidden_tabs_label",
-          )}
-        </h3>
+        <div className="PrivateProfile-sectionHeader">
+          <h3>
+            {app.translator.trans(
+              "huseyinfiliz-private-profile.admin.settings.hidden_tabs_label",
+            )}
+          </h3>
+          <TabDiscovery
+            key="private-profile-tab-discovery"
+            ondiscover={(discovered: ProfileTab[]) =>
+              app.forum.pushAttributes({ profilePrivacyTabs: discovered })
+            }
+          />
+        </div>
         <p className="helpText PrivateProfile-introduction">
           {app.translator.trans(
             "huseyinfiliz-private-profile.admin.settings.hidden_tabs_help",

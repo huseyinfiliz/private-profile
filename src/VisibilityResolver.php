@@ -11,8 +11,11 @@ class VisibilityResolver
     public const SETTING = 'huseyinfiliz-private-profile.default_visibility';
     public const MODE_SETTING = 'huseyinfiliz-private-profile.visibility_mode';
     public const AUDIENCE_SETTING = 'huseyinfiliz-private-profile.private_visibility';
+    public const HIDE_USER_CARD_SETTING = 'huseyinfiliz-private-profile.hide_user_card';
+    public const LOCKDOWN_SETTING = 'huseyinfiliz-private-profile.lockdown_mode';
     public const PERMISSION = 'huseyinfiliz-private-profile.bypassProfileVisibility';
     public const LEVELS = ['everyone', 'members', 'private'];
+    public const LOCKDOWN_MODES = ['tabs', 'full', 'member'];
     public const TABS = [
         'posts' => ['', null],
         'discussions' => ['/discussions', null],
@@ -43,6 +46,64 @@ class VisibilityResolver
     public function hidesTab(string $tab): bool
     {
         return in_array($tab, $this->hiddenTabs(), true);
+    }
+
+    public function hidesUserCard(): bool
+    {
+        return (bool) $this->settings->get(self::HIDE_USER_CARD_SETTING, '0');
+    }
+
+    public function lockdownMode(): string
+    {
+        $value = $this->settings->get(self::LOCKDOWN_SETTING);
+
+        return in_array($value, self::LOCKDOWN_MODES, true) ? $value : 'tabs';
+    }
+
+    public function memberFullLockdown(User $user): bool
+    {
+        return (bool) $user->getPreference('privateProfileFullLockdown', false);
+    }
+
+    public function isFullLockdown(User $user): bool
+    {
+        if ($this->effective($user) === 'everyone') {
+            return false;
+        }
+
+        if ($this->mode() === 'admin') {
+            return $this->lockdownMode() === 'full';
+        }
+
+        return match ($this->lockdownMode()) {
+            'full' => true,
+            'member' => $this->memberFullLockdown($user),
+            default => false,
+        };
+    }
+
+    public function canAnyUserHaveFullLockdown(): bool
+    {
+        if ($this->mode() === 'admin') {
+            return $this->globalDefault() !== 'everyone' && $this->lockdownMode() === 'full';
+        }
+
+        return in_array($this->lockdownMode(), ['full', 'member'], true);
+    }
+
+    public function hidesTabFor(User $owner, string $tab): bool
+    {
+        return $this->isFullLockdown($owner) || $this->hidesTab($tab);
+    }
+
+    public function hidesUserCardFor(User $owner, User $actor): bool
+    {
+        return ! $this->canView($owner, $actor) && ($this->hidesUserCard() || $this->isFullLockdown($owner));
+    }
+
+    public function shouldRedactUsers(): bool
+    {
+        return $this->hidesUserCard() || $this->canAnyUserHaveFullLockdown();
     }
 
     public function availableTabs(): array

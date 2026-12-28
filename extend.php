@@ -34,6 +34,7 @@ return [
     (new Extend\User())
         ->registerPreference('PrivateProfile', 'boolval', false)
         ->registerPreference('privateProfileEnabled', fn ($value) => $value === null ? null : (bool) $value, null)
+        ->registerPreference('privateProfileFullLockdown', 'boolval', false)
         ->registerPreference('profileVisibility', [VisibilityResolver::class, 'validatePreference'], 'default'),
 
     (new Extend\Event())
@@ -51,6 +52,12 @@ return [
                 ->get(fn (User $user) => resolve(VisibilityResolver::class)->effective($user)),
             Schema\Boolean::make('canViewProfile')
                 ->get(fn (User $user, Context $context) => resolve(VisibilityResolver::class)->canView($user, $context->getActor())),
+            Schema\Boolean::make('privateProfileFullLockdown')
+                ->get(fn (User $user) => resolve(VisibilityResolver::class)->memberFullLockdown($user)),
+            Schema\Boolean::make('isProfileLocked')
+                ->get(fn (User $user) => resolve(VisibilityResolver::class)->isFullLockdown($user)),
+            Schema\Boolean::make('hideUserCardInfo')
+                ->get(fn (User $user, Context $context) => resolve(VisibilityResolver::class)->hidesUserCardFor($user, $context->getActor())),
         ]),
 
     (new Extend\ApiResource(ForumResource::class))
@@ -67,5 +74,9 @@ return [
                 ->get(fn () => resolve(VisibilityResolver::class)->availableTabs()),
             Schema\Arr::make('profileHiddenTabs')
                 ->get(fn () => resolve(VisibilityResolver::class)->hiddenTabs()),
+            Schema\Boolean::make('hidePrivateUserCard')
+                ->get(fn () => resolve(VisibilityResolver::class)->hidesUserCard()),
+            Schema\Str::make('profileLockdownMode')
+                ->get(fn () => resolve(VisibilityResolver::class)->lockdownMode()),
         ]),
 ];

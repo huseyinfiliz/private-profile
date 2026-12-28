@@ -76,7 +76,11 @@ try {
     foreach (array_keys(VisibilityResolver::TABS) as $tab) {
         $settings->delete('huseyinfiliz-private-profile.hide_'.$tab);
     }
+    $settings->delete(VisibilityResolver::HIDE_USER_CARD_SETTING);
+    $settings->delete(VisibilityResolver::LOCKDOWN_SETTING);
     check($resolver->hiddenTabs() === ['posts', 'discussions'], 'Only posts and discussions protected by default');
+    check(! $resolver->hidesUserCard(), 'UserCard details remain visible by default');
+    check($resolver->lockdownMode() === 'tabs', 'Tabs-only mode is the default restriction style');
     foreach (array_keys(VisibilityResolver::TABS) as $tab) {
         $settings->set('huseyinfiliz-private-profile.hide_'.$tab, '1');
     }
@@ -324,6 +328,107 @@ try {
     $response = $api->withActor($owner)->withBody(['data' => ['type' => 'users', 'id' => (string) $owner->id,
         'attributes' => ['preferences' => ['profileVisibility' => 'invalid']]]])->patch('/users/'.$owner->id);
     check($response->getStatusCode() === 422, 'Invalid preference rejected');
+
+    // Issue #7: Hide UserCard details and Full Lockdown (global + per-member) modes.
+    $settings->set(VisibilityResolver::MODE_SETTING, 'member');
+    $settings->set(VisibilityResolver::AUDIENCE_SETTING, 'private');
+    $settings->set(VisibilityResolver::LOCKDOWN_SETTING, 'tabs');
+    $settings->set(VisibilityResolver::HIDE_USER_CARD_SETTING, '1');
+    $owner->refresh();
+    $owner->setPreference('privateProfileEnabled', true);
+    $owner->setPreference('privateProfileFullLockdown', false);
+    $owner->save();
+    check(! $resolver->isFullLockdown($owner), 'Tabs-only mode keeps full lockdown disabled');
+    foreach (['guest', 'member'] as $role) {
+        $rawResponse = $api->withActor($actors[$role])->withQueryParams(['include' => 'groups'])->get('/users/'.$owner->id);
+        check($rawResponse->getStatusCode() === 200, "hideUserCard/$role user status");
+        check($rawResponse->getHeaderLine('Cache-Control') === 'private, no-store', "hideUserCard/$role prevents public caching");
+        $doc = json_decode((string) $rawResponse->getBody(), true, 512, JSON_THROW_ON_ERROR);
+        $attrs = $doc['data']['attributes'];
+        check($attrs['hideUserCardInfo'] === true, "hideUserCard/$role flag set");
+        foreach (['commentCount', 'discussionCount', 'joinTime', 'lastSeenAt'] as $redacted) {
+            check(! array_key_exists($redacted, $attrs), "hideUserCard/$role redacts $redacted");
+        }
+        check(array_key_exists('username', $attrs) && array_key_exists('displayName', $attrs) && array_key_exists('avatarUrl', $attrs), "hideUserCard/$role keeps identity and avatar");
+        check(isset($doc['data']['relationships']['groups']), "hideUserCard/$role keeps group badges relationship");
+
+        $postDoc = apiGet($actors[$role], '/posts/'.$post->id, ['include' => 'user']);
+        $included = array_values(array_filter($postDoc['included'] ?? [], fn ($r) => $r['type'] === 'users' && $r['id'] === (string) $owner->id));
+        check(count($included) === 1 && ! array_key_exists('commentCount', $included[0]['attributes']), "hideUserCard/$role redacts included user stats");
+    }
+    foreach (['owner', 'admin', 'bypass', 'legacy-bypass'] as $role) {
+        $doc = apiGet($actors[$role], '/users/'.$owner->id);
+        check($doc['data']['attributes']['hideUserCardInfo'] === false, "hideUserCard/$role retains full card");
+        check(array_key_exists('commentCount', $doc['data']['attributes']) && array_key_exists('discussionCount', $doc['data']['attributes']) && array_key_exists('joinTime', $doc['data']['attributes']), "hideUserCard/$role keeps stats");
+    }
+
+    // Global full lockdown protects all tabs and UserCard details even when tab toggles are unchecked.
+    $settings->set(VisibilityResolver::HIDE_USER_CARD_SETTING, '0');
+    $settings->set(VisibilityResolver::LOCKDOWN_SETTING, 'full');
+    $settings->set('huseyinfiliz-private-profile.hide_posts', '0');
+    $settings->set('huseyinfiliz-private-profile.hide_discussions', '0');
+    check($resolver->isFullLockdown($owner), 'Global full lockdown locks private member profiles');
+    foreach (['guest', 'member'] as $role) {
+        $doc = apiGet($actors[$role], '/users/'.$owner->id);
+        check($doc['data']['attributes']['isProfileLocked'] === true, "Global lockdown/$role isProfileLocked");
+        check($doc['data']['attributes']['hideUserCardInfo'] === true, "Global lockdown/$role hides UserCard info");
+        check(! array_key_exists('commentCount', $doc['data']['attributes']), "Global lockdown/$role redacts commentCount");
+        check(apiGet($actors[$role], '/posts', ['filter' => ['author' => $slug]])['data'] === [], "Global lockdown/$role protects unselected posts tab");
+        check(apiGet($actors[$role], '/discussions', ['filter' => ['author' => $slug]])['data'] === [], "Global lockdown/$role protects unselected discussions tab");
+    }
+    foreach (['owner', 'admin', 'bypass', 'legacy-bypass'] as $role) {
+        check(count(apiGet($actors[$role], '/posts', ['filter' => ['author' => $slug]])['data']) > 0, "Global lockdown/$role keeps posts access");
+        check(array_key_exists('commentCount', apiGet($actors[$role], '/users/'.$owner->id)['data']['attributes']), "Global lockdown/$role keeps stats access");
+    }
+    $owner->setPreference('privateProfileEnabled', false);
+    $owner->save();
+    check(! $resolver->isFullLockdown($owner), 'Public member is not locked under global full lockdown');
+    check(count(apiGet($users['member'], '/posts', ['filter' => ['author' => $slug]])['data']) > 0, 'Public member posts stay visible under global full lockdown');
+    check(array_key_exists('commentCount', apiGet($users['member'], '/users/'.$owner->id)['data']['attributes']), 'Public member stats stay visible under global full lockdown');
+
+    // Mod 2: Per-member full lockdown mode.
+    $owner->setPreference('privateProfileEnabled', true);
+    $owner->setPreference('privateProfileFullLockdown', false);
+    $owner->save();
+    $settings->set(VisibilityResolver::LOCKDOWN_SETTING, 'member');
+    check(! $resolver->isFullLockdown($owner), 'Per-member lockdown stays off until the member enables it');
+    check(count(apiGet($users['member'], '/posts', ['filter' => ['author' => $slug]])['data']) > 0, 'Unselected posts remain public when member chooses tabs-only');
+
+    $response = apiPreferences($owner, ['privateProfileFullLockdown' => true]);
+    check($response->getStatusCode() === 200, 'Member can enable full lockdown when lockdown_mode is member');
+    $owner->refresh();
+    check($resolver->isFullLockdown($owner), 'Member full lockdown activates once saved');
+    $doc = apiGet($users['member'], '/users/'.$owner->id);
+    check($doc['data']['attributes']['isProfileLocked'] === true && ! array_key_exists('commentCount', $doc['data']['attributes']), 'Member full lockdown redacts UserCard stats');
+    check(apiGet($users['member'], '/posts', ['filter' => ['author' => $slug]])['data'] === [], 'Member full lockdown protects unselected posts');
+
+    $response = apiPreferences($owner, ['privateProfileFullLockdown' => false]);
+    check($response->getStatusCode() === 200, 'Member can disable full lockdown');
+    $owner->refresh();
+    check(! $resolver->isFullLockdown($owner), 'Disabling member full lockdown returns to tabs-only mode');
+
+    // Switching away from member lockdown preserves stored preference and rejects API changes to it.
+    $owner->setPreference('privateProfileFullLockdown', true);
+    $owner->save();
+    $storedBeforeLockdownSwitch = $owner->fresh()->getRawOriginal('preferences');
+    $settings->set(VisibilityResolver::LOCKDOWN_SETTING, 'tabs');
+    check(! $resolver->isFullLockdown($owner), 'Tabs mode overrides saved member full lockdown');
+    $response = apiPreferences($owner, ['privateProfileFullLockdown' => false]);
+    check($response->getStatusCode() === 403, 'Changing privateProfileFullLockdown is rejected when lockdown_mode is not member');
+    check(User::findOrFail($owner->id)->getRawOriginal('preferences') === $storedBeforeLockdownSwitch, 'Rejected lockdown change leaves stored preferences untouched');
+    $response = apiPreferences($owner, array_merge($owner->preferences, ['discloseOnline' => false]));
+    check($response->getStatusCode() === 200, 'Echoing unchanged privateProfileFullLockdown succeeds in tabs mode');
+    check(User::findOrFail($owner->id)->getPreference('privateProfileFullLockdown') === true, 'Stored member lockdown preference is preserved');
+
+    $settings->set(VisibilityResolver::MODE_SETTING, 'admin');
+    $settings->set(VisibilityResolver::SETTING, 'private');
+    $settings->set(VisibilityResolver::LOCKDOWN_SETTING, 'member');
+    check(! $resolver->isFullLockdown($owner), 'Admin mode ignores member lockdown choice');
+    $response = apiPreferences($owner, ['privateProfileFullLockdown' => false]);
+    check($response->getStatusCode() === 403, 'Admin mode rejects privateProfileFullLockdown changes');
+    $settings->set(VisibilityResolver::MODE_SETTING, 'member');
+    check($resolver->isFullLockdown($owner), 'Returning to member mode restores saved member full lockdown');
+
     echo "PASS: $checks integration assertions on Flarum ".Flarum\Foundation\Application::VERSION."\n";
 } finally {
     $db->rollBack();
