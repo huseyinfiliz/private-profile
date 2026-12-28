@@ -6,17 +6,21 @@
   "private": true,
   "packageManager": "yarn@1.22.22",
   "resolutions": {
-    "**/type-coverage-core/minimatch": "^11.0.1"
+    "**/type-coverage-core/minimatch": "^11.0.10",
+    "**/webpack-bundle-analyzer/ws": "^7.5.14",
+    "**/minimizer-webpack-plugin/terser": "^5.51.4",
+    "**/@babel/core/semver": "^6.3.2",
+    "**/@babel/helper-compilation-targets/semver": "^6.3.2"
   },
   "dependencies": {},
   "devDependencies": {
-    "flarum-webpack-config": "^3.1.0",
+    "flarum-webpack-config": "^3.1.2",
     "flarum-tsconfig": "^2.0.0",
-    "prettier": "^3.10.1",
+    "prettier": "^3.10.2",
     "typescript": "^5.9.3",
     "typescript-coverage-report": "^2.1.2",
-    "webpack": "^5.104.1",
-    "webpack-cli": "^7.3.1"
+    "webpack": "^5.113.0",
+    "webpack-cli": "^7.3.3"
   },
   "scripts": {
     "dev": "webpack --mode development --watch",
