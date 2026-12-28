@@ -1,10 +1,8 @@
-// Segmented tabs and cards follow the FoF Badges admin layout.
+// Layout styles for Private Profile inside Flarum 2.1 native extension tabs.
 .PrivateProfilePage {
   width: 100%;
-  max-width: 1400px;
   box-sizing: border-box;
-  margin: 0 auto;
-  padding: 24px;
+  padding: 16px 0;
 
   .PrivateProfile-form,
   .PrivateProfile-form > .Form-body {
@@ -22,59 +20,10 @@
     margin: 0 0 20px;
   }
 
-  .PrivateProfile-settingsHeader {
-    width: inherit;
+  .PrivateProfile-toolbar {
     display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 16px;
-    margin-bottom: 24px;
-  }
-
-  .PrivateProfile-supportTabs {
-    display: inline-flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    padding: 4px;
-    border-radius: 8px;
-    background: var(--control-bg);
-
-    > .Button {
-      border: 0;
-      border-radius: 6px;
-      padding: 8px 16px;
-      background: transparent;
-      color: var(--muted-color);
-      font-size: 14px;
-      font-weight: 600;
-      box-shadow: none;
-      transition: background 150ms ease, color 150ms ease;
-
-      &:hover {
-        color: var(--text-color);
-        background: var(--body-bg);
-      }
-
-      &.active {
-        color: var(--primary-color);
-        background: var(--body-bg);
-        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
-        font-weight: 700;
-      }
-
-      .icon { margin-inline-end: 8px; }
-    }
-
-    .Button-badge {
-      margin-inline-start: 8px;
-      padding: 2px 8px;
-      border-radius: 10px;
-      background: var(--primary-color);
-      color: #fff;
-      font-size: 11px;
-      font-weight: 700;
-    }
+    justify-content: flex-end;
+    margin-bottom: 16px;
   }
 
   .PrivateProfile-discovery {
@@ -85,12 +34,6 @@
     gap: 12px;
 
     .helpText { margin: 0; }
-  }
-
-  .PrivateProfile-actions {
-    display: flex;
-    justify-content: flex-end;
-    margin-inline-start: auto;
   }
 
   .PrivateProfile-saveControls {
@@ -158,14 +101,14 @@
   }
 
   @media (max-width: 768px) {
-    padding: 16px;
+    padding: 12px 0;
 
-    .PrivateProfile-supportTabs {
-      width: 100%;
-
-      > .Button { flex: 1; padding: 8px 10px; font-size: 13px; }
+    .PrivateProfile-toolbar {
+      justify-content: flex-start;
     }
-    .PrivateProfile-actions { width: 100%; }
+    .PrivateProfile-discovery {
+      justify-content: flex-start;
+    }
     .PrivateProfile-settingsContent { padding: 16px; }
     .PrivateProfile-tabList { grid-template-columns: 1fr; }
   }

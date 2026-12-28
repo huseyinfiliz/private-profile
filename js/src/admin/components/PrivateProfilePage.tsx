@@ -1,20 +1,22 @@
 import app from "flarum/admin/app";
-import ExtensionPage from "flarum/admin/components/ExtensionPage";
-import Button from "flarum/common/components/Button";
+import ExtensionPage, {
+  type ExtensionPageAttrs,
+} from "flarum/admin/components/ExtensionPage";
 import Form from "flarum/common/components/Form";
 import Icon from "flarum/common/components/Icon";
+import type { TabItem } from "flarum/common/components/Tabs";
 import extractText from "flarum/common/utils/extractText";
+import type ItemList from "flarum/common/utils/ItemList";
+import type Mithril from "mithril";
 import TabDiscovery from "./TabDiscovery";
 import type { ProfileTab } from "../../forum/profileTabs";
 
-type PageTab = "supported" | "pageOnly" | "settings";
-const PAGE_TABS: PageTab[] = ["supported", "pageOnly", "settings"];
 const VISIBILITY_SETTING = "huseyinfiliz-private-profile.default_visibility";
 const MODE_SETTING = "huseyinfiliz-private-profile.visibility_mode";
 const AUDIENCE_SETTING = "huseyinfiliz-private-profile.private_visibility";
 
 export default class PrivateProfilePage extends ExtensionPage {
-  private activeTab: PageTab = "supported";
+  private defaultValues: Record<string, string> = {};
 
   private label(tab: ProfileTab) {
     return tab.id.startsWith("auto_")
@@ -24,129 +26,188 @@ export default class PrivateProfilePage extends ExtensionPage {
         );
   }
 
-  private changeTab(tab: PageTab, focus = false) {
-    this.activeTab = tab;
-    if (focus)
-      this.element
-        .querySelector<HTMLButtonElement>(`#private-profile-${tab}-tab`)
-        ?.focus();
-  }
-
-  private onTabKeydown(event: KeyboardEvent) {
-    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-    event.preventDefault();
-    const index = PAGE_TABS.indexOf(this.activeTab);
-    const next =
-      event.key === "Home"
-        ? 0
-        : event.key === "End"
-          ? PAGE_TABS.length - 1
-          : (index + (event.key === "ArrowRight" ? 1 : -1) + PAGE_TABS.length) %
-            PAGE_TABS.length;
-    this.changeTab(PAGE_TABS[next], true);
-  }
-
-  // @TODO: An ExtensionPage that overrides content() keeps the old stacked layout: override pageTabItems() and pageTabContent() to use tabs. https://docs.flarum.org/extend/update-2_x/#admin-settings-sections-and-tabs
-  content() {
-    const tabs = app.forum.attribute<ProfileTab[]>("profilePrivacyTabs") || [];
-    const selected = app.forum.attribute<string[]>("profileHiddenTabs") || [];
-    // All three tabs share ExtensionPage's settings streams and save/reset controls.
+  private ensureSettings(tabs: ProfileTab[], selected: string[]) {
+    // All tabs share ExtensionPage's settings streams and save/reset controls.
     for (const tab of tabs) {
-      this.setting(
-        `huseyinfiliz-private-profile.hide_${tab.id}`,
-        selected.includes(tab.id) ? "1" : "0",
-        this.label(tab),
-      );
+      const key = `huseyinfiliz-private-profile.hide_${tab.id}`;
+      const fallback = selected.includes(tab.id) ? "1" : "0";
+      this.defaultValues[key] = fallback;
+      this.setting(key, fallback, this.label(tab));
     }
+
+    const visibilityFallback =
+      app.forum.attribute<string>("profileVisibilityDefault") || "everyone";
+    const modeFallback =
+      app.forum.attribute<string>("profileVisibilityMode") || "member";
+    const audienceFallback =
+      app.forum.attribute<string>("profilePrivacyAudience") || "private";
+
+    this.defaultValues[VISIBILITY_SETTING] = visibilityFallback;
     this.setting(
       VISIBILITY_SETTING,
-      app.forum.attribute<string>("profileVisibilityDefault") || "everyone",
+      visibilityFallback,
       app.translator.trans(
         "huseyinfiliz-private-profile.admin.settings.forced_visibility_label",
       ),
     );
+
+    this.defaultValues[MODE_SETTING] = modeFallback;
     this.setting(
       MODE_SETTING,
-      app.forum.attribute<string>("profileVisibilityMode") || "member",
+      modeFallback,
       app.translator.trans(
         "huseyinfiliz-private-profile.admin.settings.mode_label",
       ),
     );
+
+    this.defaultValues[AUDIENCE_SETTING] = audienceFallback;
     this.setting(
       AUDIENCE_SETTING,
-      app.forum.attribute<string>("profilePrivacyAudience") || "private",
+      audienceFallback,
       app.translator.trans(
         "huseyinfiliz-private-profile.admin.settings.private_audience_label",
       ),
     );
+  }
+
+  dirty(): Record<string, string> {
+    const dirty: Record<string, string> = {};
+
+    Object.keys(this.settings).forEach((key) => {
+      const value = this.settings[key]();
+      const baseline = app.data.settings[key] ?? this.defaultValues[key] ?? "";
+
+      if (key.startsWith("huseyinfiliz-private-profile.hide_")) {
+        const currentBool = Boolean(value && value !== "0");
+        const baselineBool = Boolean(baseline && baseline !== "0");
+        if (currentBool !== baselineBool) {
+          dirty[key] = currentBool ? "1" : "0";
+        }
+      } else if (value !== baseline) {
+        dirty[key] = value;
+      }
+    });
+
+    return dirty;
+  }
+
+  unsavedTabs(): Set<string> {
+    const result = super.unsavedTabs();
+    const dirtyKeys = Object.keys(this.dirty());
+    if (!dirtyKeys.length) return result;
+
+    const tabs = app.forum.attribute<ProfileTab[]>("profilePrivacyTabs") || [];
+    const tabMap = new Map<string, string>();
+    for (const tab of tabs) {
+      tabMap.set(
+        `huseyinfiliz-private-profile.hide_${tab.id}`,
+        tab.apiProtected ? "supported" : "pageOnly",
+      );
+    }
+    tabMap.set(VISIBILITY_SETTING, "settings");
+    tabMap.set(MODE_SETTING, "settings");
+    tabMap.set(AUDIENCE_SETTING, "settings");
+
+    for (const key of dirtyKeys) {
+      const targetTab = tabMap.get(key);
+      if (targetTab) {
+        result.add(targetTab);
+      }
+    }
+
+    return result;
+  }
+
+  pageTabItems(): ItemList<TabItem> {
+    const tabs = app.forum.attribute<ProfileTab[]>("profilePrivacyTabs") || [];
+    const selected = app.forum.attribute<string[]>("profileHiddenTabs") || [];
+    this.ensureSettings(tabs, selected);
+
+    const items = super.pageTabItems();
+    const unsaved = this.unsavedTabs();
+    const unsavedLabel = extractText(
+      app.translator.trans("core.admin.extension.unsaved_changes"),
+    );
+
+    const supportedCount = tabs.filter((entry) => !!entry.apiProtected).length;
+    const pageOnlyCount = tabs.length - supportedCount;
+
+    items.add(
+      "supported",
+      {
+        id: "supported",
+        label: app.translator.trans(
+          "huseyinfiliz-private-profile.admin.settings.supported_group",
+        ),
+        icon: "fas fa-shield-alt",
+        badge: supportedCount,
+        indicator: unsaved.has("supported"),
+        indicatorLabel: unsaved.has("supported") ? unsavedLabel : undefined,
+      },
+      30,
+    );
+
+    items.add(
+      "pageOnly",
+      {
+        id: "pageOnly",
+        label: app.translator.trans(
+          "huseyinfiliz-private-profile.admin.settings.page_only_group",
+        ),
+        icon: "far fa-eye",
+        badge: pageOnlyCount,
+        indicator: unsaved.has("pageOnly"),
+        indicatorLabel: unsaved.has("pageOnly") ? unsavedLabel : undefined,
+      },
+      20,
+    );
+
+    items.add(
+      "settings",
+      {
+        id: "settings",
+        label: app.translator.trans(
+          "huseyinfiliz-private-profile.admin.settings.settings_group",
+        ),
+        icon: "fas fa-cog",
+        indicator: unsaved.has("settings"),
+        indicatorLabel: unsaved.has("settings") ? unsavedLabel : undefined,
+      },
+      10,
+    );
+
+    return items;
+  }
+
+  pageTabContent(
+    tab: string,
+    vnode: Mithril.VnodeDOM<ExtensionPageAttrs, this>,
+  ): Mithril.Children {
+    if (tab !== "supported" && tab !== "pageOnly" && tab !== "settings") {
+      return super.pageTabContent(tab, vnode);
+    }
+
+    const tabs = app.forum.attribute<ProfileTab[]>("profilePrivacyTabs") || [];
+    const selected = app.forum.attribute<string[]>("profileHiddenTabs") || [];
+    this.ensureSettings(tabs, selected);
 
     return (
       <div className="PrivateProfilePage">
         <Form className="PrivateProfile-form">
-          <div className="PrivateProfile-settingsHeader">
-            <div
-              className="PrivateProfile-supportTabs"
-              role="tablist"
-              aria-label={extractText(
-                app.translator.trans(
-                  "huseyinfiliz-private-profile.admin.settings.page_sections",
-                ),
-              )}
-            >
-              {PAGE_TABS.map((tab) => (
-                <Button
-                  key={tab}
-                  id={`private-profile-${tab}-tab`}
-                  role="tab"
-                  aria-controls={`private-profile-${tab}-panel`}
-                  aria-selected={this.activeTab === tab ? "true" : "false"}
-                  tabindex={this.activeTab === tab ? 0 : -1}
-                  className={`Button ${this.activeTab === tab ? "active" : ""}`}
-                  onclick={() => this.changeTab(tab)}
-                  onkeydown={(event: KeyboardEvent) => this.onTabKeydown(event)}
-                >
-                  <Icon
-                    name={
-                      tab === "supported"
-                        ? "fas fa-shield-alt"
-                        : tab === "pageOnly"
-                          ? "far fa-eye"
-                          : "fas fa-cog"
-                    }
-                  />
-                  {app.translator.trans(
-                    `huseyinfiliz-private-profile.admin.settings.${tab === "supported" ? "supported_group" : tab === "pageOnly" ? "page_only_group" : "settings_group"}`,
-                  )}
-                  {tab !== "settings" && (
-                    <span className="Button-badge">
-                      {
-                        tabs.filter(
-                          (entry) =>
-                            !!entry.apiProtected === (tab === "supported"),
-                        ).length
-                      }
-                    </span>
-                  )}
-                </Button>
-              ))}
-            </div>
-            <div className="PrivateProfile-actions">
+          {tab !== "settings" && (
+            <div className="PrivateProfile-toolbar">
               <TabDiscovery
-                ondiscover={(tabs: ProfileTab[]) =>
-                  app.forum.pushAttributes({ profilePrivacyTabs: tabs })
+                key="private-profile-tab-discovery"
+                ondiscover={(discovered: ProfileTab[]) =>
+                  app.forum.pushAttributes({ profilePrivacyTabs: discovered })
                 }
               />
             </div>
-          </div>
-          <div
-            className="PrivateProfile-settingsContent"
-            role="tabpanel"
-            id={`private-profile-${this.activeTab}-panel`}
-            aria-labelledby={`private-profile-${this.activeTab}-tab`}
-          >
-            {this.activeTab === "settings"
+          )}
+          <div className="PrivateProfile-settingsContent">
+            {tab === "settings"
               ? this.visibilitySettings()
-              : this.profileTabs(tabs, selected)}
+              : this.profileTabs(tab, tabs, selected)}
           </div>
           <div className="PrivateProfile-saveControls">
             {this.submitButton()}
@@ -277,9 +338,13 @@ export default class PrivateProfilePage extends ExtensionPage {
     );
   }
 
-  private profileTabs(tabs: ProfileTab[], selected: string[]) {
+  private profileTabs(
+    activeTab: "supported" | "pageOnly",
+    tabs: ProfileTab[],
+    selected: string[],
+  ) {
     const visible = tabs.filter(
-      (tab) => !!tab.apiProtected === (this.activeTab === "supported"),
+      (tab) => !!tab.apiProtected === (activeTab === "supported"),
     );
     return (
       <div className="PrivateProfile-tabSettings">
@@ -294,12 +359,12 @@ export default class PrivateProfilePage extends ExtensionPage {
           )}
         </p>
         <div
-          className={`PrivateProfile-supportInfo PrivateProfile-supportInfo--${this.activeTab}`}
+          className={`PrivateProfile-supportInfo PrivateProfile-supportInfo--${activeTab}`}
           role="note"
         >
           <Icon
             name={
-              this.activeTab === "supported"
+              activeTab === "supported"
                 ? "fas fa-shield-alt"
                 : "fas fa-info-circle"
             }
@@ -307,10 +372,10 @@ export default class PrivateProfilePage extends ExtensionPage {
           <div>
             <p>
               {app.translator.trans(
-                `huseyinfiliz-private-profile.admin.settings.${this.activeTab === "supported" ? "api_supported_help" : "api_unsupported_help"}`,
+                `huseyinfiliz-private-profile.admin.settings.${activeTab === "supported" ? "api_supported_help" : "api_unsupported_help"}`,
               )}
             </p>
-            {this.activeTab === "pageOnly" && (
+            {activeTab === "pageOnly" && (
               <p className="PrivateProfile-apiRequest">
                 {app.translator.trans(
                   "huseyinfiliz-private-profile.admin.settings.api_request",
