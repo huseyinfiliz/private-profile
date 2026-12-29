@@ -20,7 +20,7 @@
     "typescript": "^5.9.3",
     "typescript-coverage-report": "^2.1.2",
     "webpack": "^5.113.0",
-    "webpack-cli": "^7.3.3"
+    "webpack-cli": "^8.0.0"
   },
   "scripts": {
     "dev": "webpack --mode development --watch",
