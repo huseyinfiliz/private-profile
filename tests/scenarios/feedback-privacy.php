@@ -55,9 +55,9 @@ $feedbackVisible($document, false, 'Sparse primary user without relationship lin
 $response = $api->withActor($users['member'])->withQueryParams(['include' => 'feedbacksReceived'])->get('/users/'.$owner->id);
 check($response->getHeaderLine('Cache-Control') === 'private, no-store', 'Filtered feedback includes are never publicly cached');
 
-$response = $api->withActor($users['member'])->withQueryParams(['fields' => ['trader-feedbacks' => 'comment']])->get('/trader/feedback/'.$feedback->id);
+$response = $api->withActor($users['member'])->withQueryParams(['fields' => ['trader-feedbacks' => 'comment']])->get($feedbackPath.'/'.$feedback->id);
 check($response->getStatusCode() === 403, 'Sparse direct feedback cannot omit the privacy owner to evade protection');
-$document = apiGet($users['member'], '/trader/feedback', ['fields' => ['trader-feedbacks' => 'comment']]);
+$document = apiGet($users['member'], $feedbackPath, ['fields' => ['trader-feedbacks' => 'comment']]);
 $feedbackVisible($document, false, 'Sparse feedback list');
 
 $owner->setPreference('privateProfileEnabled', false);

@@ -268,7 +268,9 @@ try {
     foreach (['likedBy', 'mentioned', 'voted'] as $key) {
         check(apiGet($users['member'], '/posts', ['filter' => [$key => (string) $owner->id]])['data'] === [], "$key profile history protected");
     }
-    foreach (['/user-badges', '/rw-snaps', '/trader/feedback', '/fof/uploads'] as $path) {
+    $feedbackPath = class_exists(\HuseyinFiliz\TraderFeedback\Api\Resource\FeedbackResource::class) ? '/trader-feedbacks' : '/trader/feedback';
+    $statsPath = class_exists(\HuseyinFiliz\TraderFeedback\Api\Resource\TraderStatsResource::class) ? '/trader-stats' : '/trader/stats';
+    foreach (['/user-badges', '/rw-snaps', $feedbackPath, '/fof/uploads'] as $path) {
         // These optional integrations are exercised when installed in the test forum.
         $response = $api->withActor($users['member'])->withQueryParams(['filter' => ['user' => (string) $owner->id]])->get($path);
         if ($response->getStatusCode() !== 404) {
@@ -276,7 +278,7 @@ try {
             check(json_decode((string) $response->getBody(), true)['data'] === [], "$path protected list data");
         }
     }
-    $response = $api->withActor($users['member'])->withQueryParams([])->get('/trader/stats/'.$owner->id);
+    $response = $api->withActor($users['member'])->withQueryParams([])->get($statsPath.'/'.$owner->id);
     if ($response->getStatusCode() !== 404) {
         check($response->getStatusCode() === 403, 'Direct Trader Feedback stats URL protected');
     }
@@ -301,15 +303,15 @@ try {
         $feedback->fill(['from_user_id' => $users['author']->id, 'to_user_id' => $owner->id,
             'type' => 'positive', 'role' => 'buyer', 'comment' => 'Private feedback security regression fixture.', 'is_approved' => true]);
         $feedback->save();
-        $document = apiGet($users['admin'], '/trader/feedback/'.$feedback->id);
+        $document = apiGet($users['admin'], $feedbackPath.'/'.$feedback->id);
         check($document['data']['id'] === (string) $feedback->id, 'Feedback fixture exists and is readable by administrator');
-        $response = $api->withActor($users['member'])->withQueryParams([])->get('/trader/feedback/'.$feedback->id);
+        $response = $api->withActor($users['member'])->withQueryParams([])->get($feedbackPath.'/'.$feedback->id);
         check($response->getStatusCode() === 403, 'Direct feedback URL protected');
-        $document = apiGet($users['member'], '/trader/feedback');
+        $document = apiGet($users['member'], $feedbackPath);
         check(! in_array((string) $feedback->id, array_column($document['data'], 'id'), true), 'Unfiltered feedback list removes restricted profile feedback');
         require __DIR__.'/scenarios/feedback-privacy.php';
         $settings->set('huseyinfiliz-private-profile.hide_feedbacks', '0');
-        $document = apiGet($users['member'], '/trader/feedback/'.$feedback->id);
+        $document = apiGet($users['member'], $feedbackPath.'/'.$feedback->id);
         check($document['data']['id'] === (string) $feedback->id, 'Unselected feedback tab remains accessible');
         $settings->set('huseyinfiliz-private-profile.hide_feedbacks', '1');
     }

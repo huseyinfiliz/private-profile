@@ -27,6 +27,7 @@ class CheckUserPrivateStatus implements MiddlewareInterface
         'user-badges.index' => ['user' => ['id', 'badges']],
         'rw-snaps.index' => ['user' => ['id', 'rewind']],
         'trader.feedback.index' => ['user' => ['id', 'feedbacks']],
+        'trader-feedbacks.index' => ['user' => ['id', 'feedbacks']],
         'fof-upload.list' => ['user' => ['id', 'uploads']],
         'files.index' => ['user' => ['id', 'uploads']],
     ];
