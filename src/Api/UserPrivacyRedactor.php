@@ -39,7 +39,7 @@ class UserPrivacyRedactor
     {
     }
 
-    public function redact(array $body, User $actor): array
+    public function redact(array $body, User $actor, PrivacyUsers $users = new PrivacyUsers()): array
     {
         if (! $this->visibility->shouldRedactUsers()) {
             return $body;
@@ -57,7 +57,7 @@ class UserPrivacyRedactor
             return $body;
         }
 
-        $owners = User::whereIn('id', array_keys($ids))->get()->keyBy('id');
+        $owners = $users->resolve(array_keys($ids));
         $denied = [];
         foreach (array_keys($ids) as $id) {
             if (isset($owners[$id]) && $this->visibility->hidesUserCardFor($owners[$id], $actor)) {

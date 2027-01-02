@@ -57,7 +57,11 @@ return [
             Schema\Boolean::make('isProfileLocked')
                 ->get(fn (User $user) => resolve(VisibilityResolver::class)->isFullLockdown($user)),
             Schema\Boolean::make('hideUserCardInfo')
-                ->get(fn (User $user, Context $context) => resolve(VisibilityResolver::class)->hidesUserCardFor($user, $context->getActor())),
+                ->get(function (User $user, Context $context) {
+                    $context->request->getAttribute(Api\PrivacyUsers::class)?->remember($user);
+
+                    return resolve(VisibilityResolver::class)->hidesUserCardFor($user, $context->getActor());
+                }),
         ]),
 
     (new Extend\ApiResource(ForumResource::class))

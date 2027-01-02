@@ -8,6 +8,7 @@ use Flarum\Http\SlugManager;
 use Flarum\User\Exception\PermissionDeniedException;
 use Flarum\User\User;
 use huseyinfiliz\PrivateProfile\Api\FeedbackPrivacyFilter;
+use huseyinfiliz\PrivateProfile\Api\PrivacyUsers;
 use huseyinfiliz\PrivateProfile\Api\UserPrivacyRedactor;
 use huseyinfiliz\PrivateProfile\VisibilityResolver;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -51,6 +52,7 @@ class CheckUserPrivateStatus implements MiddlewareInterface
         }
 
         $mayLockdown = $this->visibility->canAnyUserHaveFullLockdown();
+        $users = new PrivacyUsers();
         $route = $request->getAttribute('routeName');
         foreach (self::FILTERS[$route] ?? [] as $key => [$driver, $tab]) {
             if (! $mayLockdown && ! $this->visibility->hidesTab($tab)) {
@@ -59,7 +61,11 @@ class CheckUserPrivateStatus implements MiddlewareInterface
             $value = Arr::get($request->getQueryParams(), 'filter.'.$key);
             foreach (is_array($value) ? $value : (is_scalar($value) ? explode(',', (string) $value) : []) as $identifier) {
                 $owner = is_string($identifier) || is_int($identifier) ? $this->findOwner(trim((string) $identifier, '"'), $driver, $actor) : null;
-                if ($owner && $this->visibility->hidesTabFor($owner, $tab) && ! $this->visibility->canView($owner, $actor)) {
+                if (! $owner) {
+                    continue;
+                }
+                $users->remember($owner);
+                if ($this->visibility->hidesTabFor($owner, $tab) && ! $this->visibility->canView($owner, $actor)) {
                     return new JsonResponse(['data' => []], 200, ['Cache-Control' => 'private, no-store']);
                 }
             }
@@ -75,13 +81,13 @@ class CheckUserPrivateStatus implements MiddlewareInterface
             return $handler->handle($request);
         }
 
-        $response = $handler->handle($request);
-        if ($response->getStatusCode() !== 200 || ! str_contains($response->getHeaderLine('Content-Type'), 'json')) {
-            return $response;
-        }
-
         $watchedTypes = $this->watchedResourceTypes();
         if ($watchedTypes === []) {
+            return $handler->handle($request);
+        }
+
+        $response = $handler->handle($request->withAttribute(PrivacyUsers::class, $users));
+        if ($response->getStatusCode() !== 200 || ! str_contains($response->getHeaderLine('Content-Type'), 'json')) {
             return $response;
         }
 
@@ -104,13 +110,13 @@ class CheckUserPrivateStatus implements MiddlewareInterface
             return $response;
         }
 
-        $redacted = $this->userRedactor->redact($body, $actor);
+        $redacted = $this->userRedactor->redact($body, $actor, $users);
         if ($redacted !== $body) {
             $body = $redacted;
             $response = $this->response($response, $body);
         }
 
-        $filtered = $this->feedbackPrivacy->filter($body, $actor);
+        $filtered = $this->feedbackPrivacy->filter($body, $actor, $users);
         if ($filtered !== $body) {
             $body = $filtered;
             $response = $this->response($response, $body);
@@ -141,7 +147,7 @@ class CheckUserPrivateStatus implements MiddlewareInterface
         if (! array_filter($ownerIds)) {
             return $response;
         }
-        $owners = User::whereIn('id', array_filter($ownerIds))->get()->keyBy('id');
+        $owners = $users->resolve(array_filter($ownerIds));
         $changed = false;
         foreach ($ownerIds as $index => $id) {
             if ($id && isset($owners[$id]) && $this->visibility->hidesTabFor($owners[$id], $ownerTabs[$index]) && ! $this->visibility->canView($owners[$id], $actor)) {

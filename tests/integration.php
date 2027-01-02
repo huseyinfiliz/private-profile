@@ -340,7 +340,13 @@ try {
     $owner->save();
     check(! $resolver->isFullLockdown($owner), 'Tabs-only mode keeps full lockdown disabled');
     foreach (['guest', 'member'] as $role) {
+        $db->flushQueryLog();
+        $db->enableQueryLog();
         $rawResponse = $api->withActor($actors[$role])->withQueryParams(['include' => 'groups'])->get('/users/'.$owner->id);
+        $db->disableQueryLog();
+        $usersTable = $db->getQueryGrammar()->wrapTable('users');
+        $userQueries = array_filter($db->getQueryLog(), fn ($query) => str_contains($query['query'], "from $usersTable "));
+        check(count($userQueries) === 1, "hideUserCard/$role reuses the serialized user");
         check($rawResponse->getStatusCode() === 200, "hideUserCard/$role user status");
         check($rawResponse->getHeaderLine('Cache-Control') === 'private, no-store', "hideUserCard/$role prevents public caching");
         $doc = json_decode((string) $rawResponse->getBody(), true, 512, JSON_THROW_ON_ERROR);
@@ -351,6 +357,11 @@ try {
         }
         check(array_key_exists('username', $attrs) && array_key_exists('displayName', $attrs) && array_key_exists('avatarUrl', $attrs), "hideUserCard/$role keeps identity and avatar");
         check(isset($doc['data']['relationships']['groups']), "hideUserCard/$role keeps group badges relationship");
+
+        $sparse = apiGet($actors[$role], '/users/'.$owner->id, ['fields' => ['users' => 'username,commentCount']]);
+        $sparseAttrs = $sparse['data']['attributes'];
+        check(isset($sparseAttrs['username']) && ! array_key_exists('hideUserCardInfo', $sparseAttrs), "hideUserCard/$role accepts sparse fields");
+        check(! array_key_exists('commentCount', $sparseAttrs), "hideUserCard/$role protects stats without the privacy field");
 
         $postDoc = apiGet($actors[$role], '/posts/'.$post->id, ['include' => 'user']);
         $included = array_values(array_filter($postDoc['included'] ?? [], fn ($r) => $r['type'] === 'users' && $r['id'] === (string) $owner->id));

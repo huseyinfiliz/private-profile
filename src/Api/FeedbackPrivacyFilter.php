@@ -13,7 +13,7 @@ class FeedbackPrivacyFilter
     {
     }
 
-    public function filter(array $body, User $actor): array
+    public function filter(array $body, User $actor, PrivacyUsers $users = new PrivacyUsers()): array
     {
         if ((! $this->visibility->hidesTab('feedbacks') && ! $this->visibility->canAnyUserHaveFullLockdown()) || ! class_exists(Feedback::class)) {
             return $body;
@@ -38,10 +38,10 @@ class FeedbackPrivacyFilter
 
         // Ownership must not depend on attributes selected by the API caller.
         $feedbacks = Feedback::whereIn('id', array_keys($ids))->get(['id', 'to_user_id']);
-        $owners = User::whereIn('id', $feedbacks->pluck('to_user_id')->unique())->get()->keyBy('id');
+        $owners = $users->resolve($feedbacks->pluck('to_user_id')->all());
         $denied = $ids;
         foreach ($feedbacks as $feedback) {
-            $owner = $owners->get($feedback->to_user_id);
+            $owner = $owners[$feedback->to_user_id] ?? null;
             if ($owner && (! $this->visibility->hidesTabFor($owner, 'feedbacks') || $this->visibility->canView($owner, $actor))) {
                 unset($denied[$feedback->id]);
             }
